@@ -1,11 +1,13 @@
 //! Fuzz the nifefs archive **round trip**: build an image, parse it back, read every file.
 //!
-//! The two proofs cover `Fs::parse`'s bounds and its length guard, and neither says anything about
-//! the writer and the reader agreeing. **The property:** for any set of (name, contents) the
-//! writer accepts, the image parses, holds exactly that many files, and every name reads back
-//! byte-identical. A failure here is quiet data loss: a name the writer truncated, an entry the
-//! directory lost, or a read that returns another file's bytes. The input is a structured file set
-//! (`arbitrary`), because byte mutation would spend the budget on images the writer never writes.
+//! The two proofs cover the bound arithmetic and the short-image guard, while a whole-parse
+//! totality proof did not converge, so the two proofs do not show `Fs::parse` is panic-free over
+//! every image. Neither says anything about the writer and the reader agreeing. **The property:**
+//! for any set of (name, contents) the writer accepts, the image parses, holds exactly that many
+//! files, and every name reads back byte-identical. A failure here is quiet data loss: a name the
+//! writer truncated, an entry the directory lost, or a read that returns another file's bytes. The
+//! input is a structured file set (`arbitrary`), because byte mutation would spend the budget on
+//! images the writer never writes.
 
 #![no_main]
 
@@ -27,10 +29,10 @@ fuzz_target!(|files: Vec<(String, Vec<u8>)>| {
     {
         return;
     }
-    // The writer refuses these, and a name with a NUL in it is unrepresentable, because the padding
-    // is NUL and every reader stops at the first one. Filtered here rather than asserted on,
-    // because the crate's own host tests pin the rejection by example and re-proving it here would
-    // spend the budget on a settled question.
+    // The writer refuses these, and a name with a NUL (null) in it is unrepresentable, because the
+    // padding is NUL and every reader stops at the first one. Filtered here rather than asserted
+    // on, because the crate's own host tests pin the rejection by example and re-proving it here
+    // would spend the budget on a settled question.
     if files.iter().any(|(name, _)| name.as_bytes().contains(&0)) {
         return;
     }
