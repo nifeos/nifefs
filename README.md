@@ -60,9 +60,9 @@ cargo install --locked kani-verifier --version 0.68.0
 cargo kani setup
 ```
 
-A full run takes a few seconds: 6.6 seconds and a 63 MiB peak across the process tree, measured on
-an x86_64 Linux machine with Kani 0.68.0. To run one harness, give the full module path, because
-`--exact` refuses a bare name:
+A full run takes 5 to 7 seconds, with a peak of about 300 MiB on a fresh build and about 50 MiB on
+a warm rerun, measured on an x86_64 Linux host with Kani 0.68.0. To run one harness, give the full
+module path, because `--exact` refuses a bare name:
 
 ```sh
 cargo kani --harness verification::the_validation_implies_reads_slice_is_in_bounds --exact
