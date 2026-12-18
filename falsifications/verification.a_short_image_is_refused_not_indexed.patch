@@ -1,0 +1,30 @@
+Falsifies `verification::a_short_image_is_refused_not_indexed`.
+
+The defect: the length guard covers the first block rather than the whole directory span. The
+header does live in block zero, so "the image must be at least a block" reads as the right check;
+what it misses is that the entry table runs on to the end of `DIRECTORY_BLOCKS`, and only the
+comment above the line says so.
+
+Expected to fail: the harness's `assert_eq!(Fs::parse(&image).err(), Some(Error::Truncated))` on
+an image one byte short of the directory span, alongside an unwinding assertion in `parse`'s entry
+loop. The parse accepts the short image and goes on to index its directory, which is a reader
+trusting an image a caller handed it. Red in 61 s of verification, peaking near five gigabytes of
+solver memory.
+
+The record needs the harness's `#[kani::unwind(9)]`. Without the bound the replay gets no verdict:
+the solver enters the entry loop, whose count it reads from symbolic bytes.
+
+Region: 1 src/lib.rs Fs::parse sha256:882057170c13e6cd7cefa52b8370b3cdd2f35d01de9b9d89cf1df7e1dfd25e25
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -192,7 +192,7 @@
+         // The directory blocks must be present before any entry offset (up to HEADER_BYTES +
+         // MAXIMUM_FILES*ENTRY_BYTES, which sits inside DIRECTORY_BLOCKS) is read; this guard is
+         // what makes those reads sound.
+-        if image.len() < DIRECTORY_BLOCKS * BLOCK {
++        if image.len() < BLOCK {
+             return Err(Error::Truncated);
+         }
+         if image[0..8] != MAGIC {

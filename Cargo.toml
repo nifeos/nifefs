@@ -1,0 +1,30 @@
+[package]
+name = "nifefs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A read-only, flat, fixed-size boot archive format (CRKR0002)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nifeos/nifefs"
+readme = "README.md"
+keywords = ["no-std", "filesystem", "boot", "embedded"]
+categories = ["no-std", "embedded", "parser-implementations"]
+publish = false     # the format ships inside the crates that pin it, and this one never publishes
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-none", "aarch64-unknown-none-softfloat", "riscv64imac-unknown-none-elf"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+unsafe_op_in_unsafe_fn = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+cast_ptr_alignment = "warn"
+ptr_as_ptr = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+doc_markdown = "warn"
+
+[dependencies]

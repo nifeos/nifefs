@@ -1,0 +1,31 @@
+[package]
+name = "fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nifefs = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "nifefs_roundtrip"
+path = "fuzz_targets/nifefs_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+# A fuzz build keeps the overflow, debug-assertion and debug-info settings the release profile
+# drops, so an input that overflows a counter or trips an assertion stops the run rather than
+# wrapping or vanishing.
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true
