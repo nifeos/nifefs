@@ -111,5 +111,4 @@ half is `core`'s validator.
 - `parse` checks an entry's data bounds but not that `start_block >= DIRECTORY_BLOCKS`, so an
   accepted image can make `read` return header bytes.
 - A file's length is a 32-bit little-endian word, so the format holds at most 4,294,967,295 bytes
-  per file. `write_image` does not check a longer slice and stores the low 32 bits of its length,
-  so `read` returns a shorter slice than the file holds.
+  per file. `write_image` refuses a longer file with `FileTooLong` and writes nothing.

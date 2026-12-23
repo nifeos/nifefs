@@ -143,8 +143,8 @@ target and its commands are in [fuzz/README.md](fuzz/README.md).
   agreeing up to the cut would become one.
 - A duplicate name is no error, and the first entry wins; only the writer keeps names unique.
 - `MAXIMUM_FILES` grows with the suite, not the system, so a resize lands on whoever merges.
-- `write_image` does not refuse a file longer than 4,294,967,295 bytes (4 GiB minus one); it stores
-  the low 32 bits of the length, so `read` returns a shorter slice than the file holds.
+- `write_image` refuses a file longer than 4,294,967,295 bytes (4 GiB minus one), the most the
+  format's 32-bit length field holds.
 - The falsification of `a_short_image_is_refused_not_indexed` takes about 80 seconds and peaks near
   five gigabytes of solver memory, so it is the slow half of a proof run.
 - A reader holding one block sees only the first 12 files, and nothing in the format says so.
