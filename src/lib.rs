@@ -113,6 +113,11 @@ pub enum Error {
     OutOfBounds,
     /// The image is smaller than the directory span ([`DIRECTORY_BLOCKS`] blocks).
     Truncated,
+    /// A file is longer than 4,294,967,295 bytes (4 GiB minus one), the most the format's 32-bit
+    /// length field holds.
+    ///
+    /// Name: provisional. It follows [`Error::NameTooLong`].
+    FileTooLong,
 }
 
 impl core::fmt::Display for Error {
@@ -126,6 +131,7 @@ impl core::fmt::Display for Error {
             Self::NameHasNul => "an entry name contains a NUL byte",
             Self::OutOfBounds => "an entry's data runs past the end of the image",
             Self::Truncated => "the image is shorter than the directory",
+            Self::FileTooLong => "a file is longer than the format allows",
         })
     }
 }
@@ -274,6 +280,28 @@ fn u32le(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
+/// The length the directory stores for a file of `size_bytes` bytes, or [`Error::FileTooLong`]
+/// when the length does not fit the format's 32-bit length field.
+fn stored_file_length(size_bytes: usize) -> Result<u32, Error> {
+    u32::try_from(size_bytes).map_err(|_| Error::FileTooLong)
+}
+
+/// Refuse a file the directory cannot describe: a name over the limit or holding a NUL, or a length
+/// of `size_bytes` bytes that does not fit the length field. [`write_image`] calls this for every
+/// file before it writes a byte.
+fn check_entry(name: &str, size_bytes: usize) -> Result<(), Error> {
+    if name.len() > MAXIMUM_NAME_BYTES {
+        return Err(Error::NameTooLong);
+    }
+    // The padding is a NUL and every reader stops at the first one, so a name holding one would be
+    // an entry `read` could never match.
+    if name.as_bytes().contains(&0) {
+        return Err(Error::NameHasNul);
+    }
+    stored_file_length(size_bytes)?;
+    Ok(())
+}
+
 /// Write a nifefs image containing `files` (name, contents) into `out`, returning the number
 /// of bytes written. `out` must be at least [`image_size`] bytes, which is how a caller sizes it.
 ///
@@ -281,9 +309,14 @@ fn u32le(b: &[u8], at: usize) -> u32 {
 /// - [`Error::TooManyFiles`]: `files` holds more than [`MAXIMUM_FILES`] entries.
 /// - [`Error::NameTooLong`]: a name is longer than [`MAXIMUM_NAME_BYTES`].
 /// - [`Error::NameHasNul`]: a name holds a NUL byte.
+/// - [`Error::FileTooLong`]: a file is longer than 4,294,967,295 bytes (4 GiB minus one), the most
+///   the format's 32-bit length field holds.
 /// - [`Error::OutOfBounds`]: `out` is shorter than [`image_size`] of `files`.
 ///
 /// Every check runs before the first byte is written, so a refused image leaves `out` unchanged.
+///
+/// A file longer than 4,294,967,295 bytes (4 GiB minus one) exceeds the format's 32-bit `len`
+/// field, so this function returns [`Error::FileTooLong`] and writes nothing.
 ///
 /// # Panics
 /// None when `out` holds at least [`image_size(files)`](image_size) bytes, because the size guard
@@ -306,17 +339,10 @@ pub fn write_image(files: &[(&str, &[u8])], out: &mut [u8]) -> Result<usize, Err
     if files.len() > MAXIMUM_FILES {
         return Err(Error::TooManyFiles);
     }
-    // Every name is checked before a byte is written, so a rejected archive is not a half-written
-    // one.
-    for (name, _) in files {
-        if name.len() > MAXIMUM_NAME_BYTES {
-            return Err(Error::NameTooLong);
-        }
-        // The padding is a NUL and every reader stops at the first one, so a name holding one would
-        // be an entry `read` could never match.
-        if name.as_bytes().contains(&0) {
-            return Err(Error::NameHasNul);
-        }
+    // Every name and file length is checked before a byte is written, so a rejected archive is not
+    // a half-written one.
+    for (name, data) in files {
+        check_entry(name, data.len())?;
     }
     // The size guard, like the name checks, reads before it writes: a short buffer is an error
     // with no bytes written, not an image that stops halfway through its data.
@@ -337,8 +363,11 @@ pub fn write_image(files: &[(&str, &[u8])], out: &mut [u8]) -> Result<usize, Err
         out[off..off + n].copy_from_slice(&name.as_bytes()[..n]);
         out[off + MAXIMUM_NAME_BYTES..off + MAXIMUM_NAME_BYTES + 4]
             .copy_from_slice(&block.to_le_bytes());
-        out[off + MAXIMUM_NAME_BYTES + 4..off + MAXIMUM_NAME_BYTES + 8]
-            .copy_from_slice(&(data.len() as u32).to_le_bytes());
+        out[off + MAXIMUM_NAME_BYTES + 4..off + MAXIMUM_NAME_BYTES + 8].copy_from_slice(
+            &stored_file_length(data.len())
+                .expect("checked above")
+                .to_le_bytes(),
+        );
 
         let start = block as usize * BLOCK;
         let end = start + data.len();
@@ -592,6 +621,19 @@ mod tests {
         );
     }
 
+    /// **The length field holds 4,294,967,295 bytes, and 4 GiB is one byte more.** The mutation gate
+    /// caps the address space of each test process, so no test here holds a slice that long: this
+    /// one pins the boundary on [`check_entry`], which the writer calls for every file. The name
+    /// tests above go red when the writer stops calling it.
+    #[test]
+    fn a_file_length_fits_u32_at_its_boundary_and_one_more_is_refused() {
+        assert_eq!(stored_file_length(u32::MAX as usize), Ok(u32::MAX));
+        assert_eq!(check_entry("big", u32::MAX as usize), Ok(()));
+        if let Some(over) = (u32::MAX as usize).checked_add(1) {
+            assert_eq!(check_entry("big", over), Err(Error::FileTooLong));
+        }
+    }
+
     /// Every refusal is one lower-case sentence with no closing period, so a caller can put it
     /// after a colon, and every one stands as a `core::error::Error` without allocating.
     #[test]
@@ -612,6 +654,10 @@ mod tests {
                 "an entry's data runs past the end of the image",
             ),
             (Error::Truncated, "the image is shorter than the directory"),
+            (
+                Error::FileTooLong,
+                "a file is longer than the format allows",
+            ),
         ];
         for (error, words) in cases {
             let shown = std::format!("{error}");
