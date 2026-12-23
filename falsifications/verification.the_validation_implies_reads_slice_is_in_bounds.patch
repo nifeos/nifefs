@@ -1,27 +1,32 @@
 Falsifies `verification::the_validation_implies_reads_slice_is_in_bounds`.
 
-The defect: `read` slices a whole directory span past where `parse` checked. `start_block` is an
+The defect: `Fs::entry_bounds` adds a directory span to every start block. `start_block` is an
 absolute block number, and the crate's module comment says so ("a reader never needs
 DIRECTORY_BLOCKS to find data; only the writer places it"), which is exactly the sentence a reader
 could act on backwards. Adding `DIRECTORY_BLOCKS` before the multiply reads as making the reader
-agree with the writer, and instead moves every file's bytes a directory span past the entry the
-validation accepted.
+agree with the writer, and instead moves every file's bytes a directory span past the block its
+entry names. `Fs::parse` and `Fs::read` both call this function, so the check moves with the slice:
+no read leaves the image, and only the position is wrong.
 
 Expected to fail: `an entry begins at its own block`, which states the on-disk layout rather than
 the expression this function uses to compute it. A harness that computed both sides itself, and
 that never called `parse` or `read`, left this defect verifying in 0.04 seconds.
 
-Region: 1 src/lib.rs Fs::entry_bounds sha256:d2cf111953db1cbf4d6381e2cfb0f60074c1dc5c1115c2ea752d53e07c4f4933
+Region: 1 src/lib.rs Fs::entry_bounds sha256:154e0a5f43e330da2f5b2727d8417299d804a33fc7df279f21518b020b15a1e8
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -250,7 +250,7 @@
+@@ -259,9 +259,9 @@
      /// and the indexing cannot drift apart, and a model checker can quantify over it without a
      /// symbolic directory.
      fn entry_bounds(image_len: usize, start_block: u32, len: u32) -> Result<(usize, usize), Error> {
--        let start = start_block as usize * BLOCK;
-+        let start = (start_block as usize + DIRECTORY_BLOCKS) * BLOCK;
+-        let start = (start_block as usize)
+-            .checked_mul(BLOCK)
+-            .ok_or(Error::OutOfBounds)?;
++        let start = (start_block as usize + DIRECTORY_BLOCKS)
++            .checked_mul(BLOCK)
++            .ok_or(Error::OutOfBounds)?;
          let end = start.checked_add(len as usize).ok_or(Error::OutOfBounds)?;
          if end > image_len {
              return Err(Error::OutOfBounds);

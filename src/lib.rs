@@ -252,11 +252,16 @@ impl<'a> Fs<'a> {
     /// Where entry `(start_block, len)` lies in an image of `image_len` bytes, as `start..end`,
     /// or [`Error::OutOfBounds`] if it does not fit.
     ///
+    /// A `start_block` whose byte offset overflows `usize` on the target is refused rather than
+    /// wrapped: on a 32-bit target `start_block * BLOCK` can wrap back into the directory.
+    ///
     /// [`Fs::parse`] validates every entry with this and [`Fs::read`] slices with it, so the check
     /// and the indexing cannot drift apart, and a model checker can quantify over it without a
     /// symbolic directory.
     fn entry_bounds(image_len: usize, start_block: u32, len: u32) -> Result<(usize, usize), Error> {
-        let start = start_block as usize * BLOCK;
+        let start = (start_block as usize)
+            .checked_mul(BLOCK)
+            .ok_or(Error::OutOfBounds)?;
         let end = start.checked_add(len as usize).ok_or(Error::OutOfBounds)?;
         if end > image_len {
             return Err(Error::OutOfBounds);
@@ -511,6 +516,24 @@ mod tests {
             .copy_from_slice(&100u32.to_le_bytes());
         img[off + MAXIMUM_NAME_BYTES + 4..off + MAXIMUM_NAME_BYTES + 8]
             .copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(Fs::parse(&img).err(), Some(Error::OutOfBounds));
+    }
+
+    /// **A start block whose byte offset overflows `usize` is refused, not wrapped.** On a 32-bit
+    /// target `0x800000 * BLOCK` is `2^32`. Unchecked, that product wraps to 0 in a release build,
+    /// so `parse` accepts an entry inside the directory, and panics in a debug build. On a 64-bit
+    /// target the offset lies past the image, so this test passes there with or without the check:
+    /// run it with `cargo test --target i686-unknown-linux-musl`.
+    #[test]
+    fn a_start_block_that_overflows_usize_is_refused() {
+        let mut img = vec![0u8; DIRECTORY_BLOCKS * BLOCK];
+        img[0..8].copy_from_slice(&MAGIC);
+        img[8..12].copy_from_slice(&1u32.to_le_bytes());
+        let off = HEADER_BYTES;
+        img[off + MAXIMUM_NAME_BYTES..off + MAXIMUM_NAME_BYTES + 4]
+            .copy_from_slice(&0x800000u32.to_le_bytes());
+        img[off + MAXIMUM_NAME_BYTES + 4..off + MAXIMUM_NAME_BYTES + 8]
+            .copy_from_slice(&8u32.to_le_bytes());
         assert_eq!(Fs::parse(&img).err(), Some(Error::OutOfBounds));
     }
 
