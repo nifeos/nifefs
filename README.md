@@ -42,36 +42,49 @@ Two Kani harnesses carry the parser's safety:
   share: for any start block, length and image length, an accepted entry lies inside the image, so
   `read` cannot index past it. The harness calls the same function the two entry points call, so it
   proves something about the shipped code and not about a copy of its arithmetic.
-- `a_short_image_is_refused_not_indexed` proves that every image shorter than the directory span
-  comes back `Truncated` from the length guard, before any entry read.
+- `a_short_image_is_refused_not_indexed` proves that an image one byte shorter than the directory
+  span comes back `Truncated` from the length guard, before any entry read. The harness uses an
+  array of 7,167 bytes with symbolic contents, so it proves one short length and not every length
+  below the directory span.
 
 Two properties stay outside the proofs. A whole-parse totality proof over a symbolic image did not
 converge, so nothing here proves that `parse` terminates over every image. `name_str` is not proved
 either: its panic surface is a slice bounded by `position()`, and its UTF-8 half is `core`'s
 validator.
 
+### Prerequisites
+
+Install Rust with [rustup](https://rustup.rs), which provides `cargo` and `rustc`, and install a C
+compiler and linker: `build-essential` on Ubuntu (`apt-get install -y build-essential`), or the
+equivalent for your system. The falsification replay below also uses `patch`.
+
 ### Running the proofs
 
-Install Kani 0.68.0, then set it up. The setup step downloads a model checker, so it needs network
-access.
+Install Kani 0.68.0, then set it up. The setup step downloads a model checker and installs the
+nightly toolchain that Kani uses through rustup, so it needs network access.
 
 ```sh
 cargo install --locked kani-verifier --version 0.68.0
 cargo kani setup
 ```
 
-A full run takes 5 to 7 seconds, with a peak of about 300 MiB on a fresh build and about 50 MiB on
-a warm rerun, measured on an x86_64 Linux host with Kani 0.68.0. To run one harness, give the full
-module path, because `--exact` refuses a bare name:
+Run both harnesses with `cargo kani`. On an x86_64 Linux host with Kani 0.68.0, a full run took
+7.2 seconds on a fresh build and peaked at 335,880 KiB. Later runs took about 5 to 7 seconds and
+peaked at 53,192 KiB, 83,364 KiB and 336,560 KiB. To run one harness, give the full module path,
+because `--exact` refuses a bare name:
+
+```sh
+cargo kani
+```
 
 ```sh
 cargo kani --harness verification::the_validation_implies_reads_slice_is_in_bounds --exact
 ```
 
 A passing run prints a few lines that look alarming and mean nothing: `use of an unstable feature`,
-`Found the following unsupported constructs`, `aborting path on assume(false)`, checks described as
-unreachable code, and future-compatibility warnings from Kani's toolchain. The answer is the last
-line, `Complete - N successfully verified harnesses, 0 failures, N total.`
+`Found the following unsupported constructs`, `aborting path on assume(false)`, and checks described
+as unreachable code. The answer is the last line, `Complete - N successfully verified harnesses, 0
+failures, N total.`
 
 ### Running one falsification patch
 
@@ -84,10 +97,30 @@ cargo kani --harness verification::a_short_image_is_refused_not_indexed --exact 
 git checkout -- src
 ```
 
-The failing run prints `VERIFICATION:- FAILED` and names the assertion that broke: with the length
-guard weakened to one block, `parse` accepts an image one byte short of the directory span. The
-replay takes about a minute and peaks near five gigabytes of memory, so it is the slow half of a
-proof run. Restore the source with the last line, or the next run still holds the weakened guard.
+The failing run ends `VERIFICATION:- FAILED` and does not name the harness assertion. With the
+length guard weakened to one block, `parse` accepts an image one byte short of the directory span.
+The output shows `2 of 167 failed (165 undetermined)`: a failed check `unwinding assertion loop 0`
+in `Fs::parse`, and a placeholder message from the standard library's `panicking.rs` that says Kani
+does not support a message formatted at runtime. The replay of
+`falsifications/verification.the_validation_implies_reads_slice_is_in_bounds.patch` prints only that
+placeholder message, although its header expects `an entry begins at its own block`, a string that
+does not occur in the log. The replay takes about 80 seconds and peaks near five gigabytes of
+memory, so it is the slow half of a proof run. Restore the source with the last line, or the next
+run still holds the weakened guard.
+
+## Using the crate
+
+The crate carries `publish = false` in `Cargo.toml`, so crates.io has no package and no release tag
+exists. Depend on it by a git revision, and name the package because the repository holds two
+packages, `nifefs` and the `fuzz` crate:
+
+```sh
+cargo add --git https://github.com/nifeos/nifefs nifefs
+```
+
+Pin a commit revision in `Cargo.toml` when you need a fixed version, since the repository has no
+tags. Build the API documentation locally with `cargo doc --no-deps`; docs.rs has no page for this
+crate.
 
 ## Building and testing
 
@@ -99,13 +132,20 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the local checks and the shared workflows. The fuzz
+target and its commands are in [fuzz/README.md](fuzz/README.md).
+
 ## BUGS
 
 - The writer refuses a name over 32 bytes or one holding a NUL, and never truncates it: two names
   agreeing up to the cut would become one.
 - A duplicate name is no error, and the first entry wins; only the writer keeps names unique.
 - `MAXIMUM_FILES` grows with the suite, not the system, so a resize lands on whoever merges.
-- The falsification of `a_short_image_is_refused_not_indexed` takes about a minute and peaks near
+- `write_image` does not refuse a file longer than 4,294,967,295 bytes (4 GiB minus one); it stores
+  the low 32 bits of the length, so `read` returns a shorter slice than the file holds.
+- The falsification of `a_short_image_is_refused_not_indexed` takes about 80 seconds and peaks near
   five gigabytes of solver memory, so it is the slow half of a proof run.
 - A reader holding one block sees only the first 12 files, and nothing in the format says so.
 - No directories, writes or permissions: the format is read-only by design.
@@ -120,6 +160,7 @@ Rust 1.88. Check it with the toolchain pinned to that release:
 ```sh
 rustup toolchain install 1.88 --profile minimal
 cargo +1.88 test
+rustup +1.88 target add aarch64-unknown-none-softfloat
 cargo +1.88 build --lib --target aarch64-unknown-none-softfloat
 ```
 

@@ -2,7 +2,28 @@
 
 Issues first: the bug report and feature request forms are the front door, and blank issues are
 off so a report lands in a shape somebody can act on. Changes go through pull requests; the
-shared workflows are the gate, and a red job names its own fix.
+shared workflows under `.github/workflows/` call the reusable workflows of
+[partsfoundry/crate-workflows](https://github.com/partsfoundry/crate-workflows), and they are the
+gate. A red job names its own fix.
+
+## Running the checks locally
+
+Run these commands from the repository root before you open a pull request, after installing Rust
+and the bare-metal targets as [README.md](README.md) says:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --lib --target x86_64-unknown-none
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target riscv64imac-unknown-none-elf
+cargo kani
+```
+
+The shared `check` workflow also runs the standalone, prose and spelling checks, and the `proofs`
+workflow replays the falsification patches. The fuzz target lives in
+[fuzz/README.md](fuzz/README.md).
 
 ## Who contributes
 
