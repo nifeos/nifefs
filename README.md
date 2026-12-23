@@ -105,6 +105,8 @@ cargo build --lib --target x86_64-unknown-none
   agreeing up to the cut would become one.
 - A duplicate name is no error, and the first entry wins; only the writer keeps names unique.
 - `MAXIMUM_FILES` grows with the suite, not the system, so a resize lands on whoever merges.
+- `write_image` refuses a file longer than 4,294,967,295 bytes (4 GiB minus one), the most the
+  format's 32-bit length field holds.
 - The falsification of `a_short_image_is_refused_not_indexed` takes about a minute and peaks near
   five gigabytes of solver memory, so it is the slow half of a proof run.
 - A reader holding one block sees only the first 12 files, and nothing in the format says so.
