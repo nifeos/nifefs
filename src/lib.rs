@@ -384,12 +384,24 @@ pub fn write_image(files: &[(&str, &[u8])], out: &mut [u8]) -> Result<usize, Err
 }
 
 /// How many bytes an image holding `files` needs.
+///
+/// The result saturates at `usize::MAX` when the block count, or that count multiplied by
+/// [`BLOCK`], does not fit in a `usize` on this target, so a caller never sizes a buffer from a
+/// wrapped number.
+/// [`write_image`]'s size guard reads this, so on a 32-bit target it refuses a short `out` for
+/// such an image with [`Error::OutOfBounds`] before it writes a byte.
 pub fn image_size(files: &[(&str, &[u8])]) -> usize {
     let mut blocks = DIRECTORY_BLOCKS;
     for (_, data) in files {
-        blocks += data.len().div_ceil(BLOCK).max(1);
+        blocks = blocks.saturating_add(data.len().div_ceil(BLOCK).max(1));
     }
-    blocks * BLOCK
+    image_size_bytes(blocks)
+}
+
+/// How many bytes `blocks` blocks span, saturating at `usize::MAX` when the product does not fit
+/// in a `usize` on this target.
+fn image_size_bytes(blocks: usize) -> usize {
+    blocks.saturating_mul(BLOCK)
 }
 
 #[cfg(test)]
@@ -632,6 +644,44 @@ mod tests {
         if let Some(over) = (u32::MAX as usize).checked_add(1) {
             assert_eq!(check_entry("big", over), Err(Error::FileTooLong));
         }
+    }
+
+    /// **A block count whose byte size overflows `usize` saturates instead of wrapping.** This pins
+    /// the boundary on [`image_size_bytes`], since no test on a 64-bit host can hold a slice large
+    /// enough to reach it through [`image_size`]; `image_size` calls the helper for every image.
+    #[test]
+    fn a_size_in_bytes_that_overflows_a_usize_saturates() {
+        assert_eq!(image_size_bytes(usize::MAX / BLOCK + 1), usize::MAX);
+        assert_eq!(
+            image_size_bytes(usize::MAX / BLOCK),
+            (usize::MAX / BLOCK) * BLOCK
+        );
+    }
+
+    /// **On a 32-bit target, an image whose bytes do not fit in `usize` saturates and a short output
+    /// is refused before it is written.** Sixteen entries sharing one 256 MiB slice need
+    /// 4,294,974,464 bytes, which wrapped to 7,168 in a 32-bit `usize`; the size guard then passed a
+    /// directory-sized output and wrote over it. `image_size` now returns `usize::MAX`, so
+    /// `write_image` returns [`Error::OutOfBounds`] and leaves `out` unchanged.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn a_size_that_wraps_a_32_bit_usize_saturates_and_a_short_output_is_refused() {
+        let shared = vec![0u8; 256 * 1024 * 1024];
+        let files: [(&str, &[u8]); 16] = [("f", shared.as_slice()); 16];
+        assert_eq!(image_size(&files), usize::MAX);
+        // 8,192 entries of 524,288 blocks each: the block count itself passes `u32::MAX`.
+        let many = vec![("f", shared.as_slice()); 8192];
+        assert_eq!(image_size(&many), usize::MAX);
+
+        let mut out = vec![0x5au8; DIRECTORY_BLOCKS * BLOCK];
+        assert_eq!(
+            write_image(&files, &mut out).err(),
+            Some(Error::OutOfBounds)
+        );
+        assert!(
+            out.iter().all(|&b| b == 0x5a),
+            "a refused write left bytes behind"
+        );
     }
 
     /// Every refusal is one lower-case sentence with no closing period, so a caller can put it
