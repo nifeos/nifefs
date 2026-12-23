@@ -104,9 +104,9 @@ in `Fs::parse`, and a placeholder message from the standard library's `panicking
 does not support a message formatted at runtime. The replay of
 `falsifications/verification.the_validation_implies_reads_slice_is_in_bounds.patch` prints only that
 placeholder message, although its header expects `an entry begins at its own block`, a string that
-does not occur in the log. The replay takes about 80 seconds and peaks near five gigabytes of
-memory, so it is the slow half of a proof run. Restore the source with the last line, or the next
-run still holds the weakened guard.
+does not occur in the log. The replay of `a_short_image_is_refused_not_indexed` takes about 80
+seconds and peaks near five gigabytes of memory, so it is the slow half of a proof run. Restore
+the source with the last line, or the next run still holds the weakened guard.
 
 ## Using the crate
 

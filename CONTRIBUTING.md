@@ -8,8 +8,8 @@ gate. A red job names its own fix.
 
 ## Running the checks locally
 
-Run these commands from the repository root before you open a pull request, after installing Rust
-and the bare-metal targets as [README.md](README.md) says:
+Run these commands from the repository root before you open a pull request, after installing
+Rust, the bare-metal targets and Kani as [README.md](README.md) says:
 
 ```sh
 cargo fmt --all -- --check
