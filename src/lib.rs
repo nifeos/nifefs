@@ -2,8 +2,7 @@
 //! an image with [`write_image`] and a reader parses it with [`Fs::parse`], so one definition
 //! serves both. Pure logic, host-tested, no `std`.
 //!
-//! Name: ratified 2026-08-01 as `crickerfs` (calef), renamed `nifefs` with the OS. Refused
-//! `cricker_fs` (`procfs` is the shape of a filesystem name; nobody writes `proc_fs`).
+//! Name: ratified 2026-08-01 (UTC) as `crickerfs`, later renamed. Refused `cricker_fs` (two words).
 //!
 //! The directory is [`DIRECTORY_BLOCKS`] blocks, holding up to [`MAXIMUM_FILES`] entries.
 //! `start_block` is absolute, so a reader never needs [`DIRECTORY_BLOCKS`] to find data; only the
@@ -29,8 +28,9 @@
 //! - A duplicate name is not an error, and the first entry wins; only the writer keeps names
 //!   unique.
 //! - [`MAXIMUM_FILES`] grows with the suite, not the system, so a resize lands on whoever merges.
-//! - `a_short_image_is_refused_not_indexed`'s falsification takes about a minute and peaks near
+//! - `a_short_image_is_refused_not_indexed`'s falsification takes about 80 seconds and peaks near
 //!   five gigabytes of solver memory, so it is the slow half of a proof run.
+//! - A file longer than 4,294,967,295 bytes (4 GiB minus one) is refused ([`Error::FileTooLong`]).
 //! - A reader holding one block sees only the first [`ENTRIES_IN_FIRST_BLOCK`] files, and nothing
 //!   in the format says so.
 //! - No directories, writes or permissions; the format is read-only by design.
@@ -87,7 +87,7 @@ pub const ENTRIES_IN_FIRST_BLOCK: usize = (BLOCK - HEADER_BYTES) / ENTRY_BYTES;
 /// **178 at `DIRECTORY_BLOCKS = 14` and `ENTRY_BYTES = 40`.** It costs image bytes and no stack,
 /// because [`Fs`] holds no entry array.
 ///
-/// Name: ratified 2026-10-27 (#2797).
+/// Name: ratified 2026-10-27 (UTC).
 pub const MAXIMUM_FILES: usize = (DIRECTORY_BLOCKS * BLOCK - HEADER_BYTES) / ENTRY_BYTES;
 
 /// Why [`Fs::parse`] refused an image.
@@ -766,7 +766,7 @@ mod tests {
 /// A kernel parses this crate's images as an initial ramdisk, so the parser sits in the trusted
 /// computing base (TCB) on bytes an attacker can supply. A whole-parse proof did not converge, so
 /// two harnesses carry the weight: the validation-implies-safe-read arithmetic for every entry
-/// value and image length, and the truncation guard for every image under the directory span.
+/// value and image length, and the truncation guard for an image one byte shorter than the span.
 /// Whole-parse totality and `name_str` are deliberately not proved; the crate's own
 /// `docs/format.md` says why.
 #[cfg(kani)]
@@ -804,8 +804,9 @@ mod verification {
     }
 
     /// Falsification: replayable `falsifications/verification.a_short_image_is_refused_not_indexed.patch`
-    /// **A short image is always `Truncated`, never indexed**: for any image under the directory
-    /// span, parse refuses at the length check, which keeps the entry reads (up to
+    /// **An image one byte shorter than the directory span is `Truncated`, never indexed**: the
+    /// harness uses an array of `DIRECTORY_BLOCKS * BLOCK - 1` bytes with symbolic contents, so
+    /// parse refuses that one length at the length check, which keeps the entry reads (up to
     /// [`HEADER_BYTES`] + [`MAXIMUM_FILES`] * [`ENTRY_BYTES`], inside [`DIRECTORY_BLOCKS`]) in
     /// bounds.
     ///

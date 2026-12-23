@@ -1,14 +1,15 @@
 # The nifefs format
 
 nifefs is a read-only, flat, fixed-size archive. A kernel receives one as an initial ramdisk, and a
-disk tool writes one on the host. One crate defines the format and every reader uses it, so a
-format change reaches all of them at once.
+program on the host writes one with `write_image` from this crate; this repository carries no
+separate disk tool to make or inspect an image. One crate defines the format and every reader uses
+it, so a format change reaches all of them at once.
 
 ## The layout
 
-An image is a whole number of 512-byte blocks. The first 14 blocks carry the superblock and the
-directory; file data begins at block 14. A file starts at its own block, and any tail in its last
-block stays unused.
+The writer produces an image whose length is a whole number of 512-byte blocks. The first 14 blocks
+carry the superblock and the directory; file data begins at block 14. A file starts at its own
+block, and any tail in its last block stays unused.
 
 | offset | bytes | what |
 |---|---|---|
@@ -34,8 +35,9 @@ because `start_block` is absolute and every reader finds the same data at the sa
 entries, `(14 * 512 - 12) / 40`. Fifty entries of headroom sit over a large suite image, because
 independent changes grow an image and cannot see each other, so the cost of a ceiling reached lands
 on whoever merges. Fourteen blocks cost 7,168 bytes of every image. The one other cost belongs to a
-raise: `a_short_image_is_refused_not_indexed` proves its boundary over a symbolic array of
-`DIRECTORY_BLOCKS * BLOCK - 1` bytes, and that harness's own time is what to watch.
+raise: `a_short_image_is_refused_not_indexed` proves its boundary for an array of
+`DIRECTORY_BLOCKS * BLOCK - 1` bytes with symbolic contents, and that harness's own time is what to
+watch.
 
 `MAXIMUM_NAME_BYTES = 32` clears the longest settled program name, 25 bytes, by seven. A larger
 limit takes a byte off every directory entry in every image for no name that exists, and a raise
@@ -55,6 +57,9 @@ times per boot.
 - the count is at most `MAXIMUM_FILES`, or it returns `TooManyFiles`;
 - every entry's `start_block * BLOCK + len` is at most the image length, or it returns
   `OutOfBounds`.
+
+`Fs::parse` does not require the image length to be a whole number of `BLOCK` bytes; a partial last
+block passes when every entry fits.
 
 A returned `Fs` has nothing left to check. `entries()` decodes one entry at a time, and
 `read(name)` returns the first entry with that name as a slice into the borrowed image.
@@ -86,10 +91,11 @@ Two Kani harnesses carry the parser's safety.
 that an accepted entry lies inside the image, so `read` cannot index past it. It calls the function
 that `parse` and `read` share, so the check and the indexing cannot drift apart.
 
-`a_short_image_is_refused_not_indexed` proves that every image under the directory span comes back
-`Truncated` from the length guard, before any entry read. The harness carries `#[kani::unwind(9)]`;
-on the correct tree no loop is reachable, so the bound removes no path and adds no unwinding
-assertion.
+`a_short_image_is_refused_not_indexed` proves that an image one byte shorter than the directory
+span comes back `Truncated` from the length guard, before any entry read. The harness uses an array
+of `DIRECTORY_BLOCKS * BLOCK - 1` bytes with symbolic contents, so it proves one short length and
+not every length below the directory span. The harness carries `#[kani::unwind(9)]`; on the correct
+tree no loop is reachable, so the bound removes no path and adds no unwinding assertion.
 
 A whole-parse totality proof over a symbolic image did not converge, so nothing proves that `parse`
 terminates over every image, nor the `u32le` and `copy_from_slice` indexing it would add. `name_str`
