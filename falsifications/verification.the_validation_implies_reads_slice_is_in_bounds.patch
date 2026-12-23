@@ -6,7 +6,8 @@ DIRECTORY_BLOCKS to find data; only the writer places it"), which is exactly the
 could act on backwards. Adding `DIRECTORY_BLOCKS` before the multiply reads as making the reader
 agree with the writer, and instead moves every file's bytes a directory span past the block its
 entry names. `Fs::parse` and `Fs::read` both call this function, so the check moves with the slice:
-no read leaves the image, and only the position is wrong.
+no read leaves the image, but `Fs::parse` refuses an image `write_image` packed, and an entry it
+still accepts reads from the wrong position.
 
 Expected to fail: `an entry begins at its own block`, which states the on-disk layout rather than
 the expression this function uses to compute it. A harness that computed both sides itself, and
