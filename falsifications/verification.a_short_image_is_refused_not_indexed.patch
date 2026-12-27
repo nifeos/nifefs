@@ -8,8 +8,8 @@ comment above the line says so.
 Expected to fail: the harness's `assert_eq!(Fs::parse(&image).err(), Some(Error::Truncated))` on
 an image one byte short of the directory span, alongside an unwinding assertion in `parse`'s entry
 loop. The parse accepts the short image and goes on to index its directory, which is a reader
-trusting an image a caller handed it. Red in 61 s of verification, peaking near five gigabytes of
-solver memory.
+trusting an image a caller handed it. Red in about 80 s of verification, peaking near five
+gigabytes of solver memory.
 
 The record needs the harness's `#[kani::unwind(9)]`. Without the bound the replay gets no verdict:
 the solver enters the entry loop, whose count it reads from symbolic bytes.
