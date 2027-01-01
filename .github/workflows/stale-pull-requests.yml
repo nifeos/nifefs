@@ -15,3 +15,5 @@ jobs:
       issues: write
       pull-requests: write
     uses: partsfoundry/crate-workflows/.github/workflows/stale-pull-requests.yml@894ab0b3168d3c16732504d09461661967a17da0 # v36
+    with:
+      blocked-label: stuck
